@@ -57,3 +57,21 @@ Marketing templates need Meta approval. Meta bills conversation and message fees
 - **Mobile apps:** customers using the official Chatwoot mobile apps will see Chatwoot branding. A Mark7-branded mobile app is a later part.
 - **Invitation emails:** in Flows, these use relative logo paths, so the logo may not show in some email clients. This is fixed in Part 2.
 - **Accounts:** the two apps have separate logins for now. A single Mark7 login (SSO) and a customer portal with billing (Razorpay) come in Part 2.
+
+## Free hosting: Oracle Cloud Always Free (Arm)
+
+Every image in this stack ships a `linux/arm64` build, so Mark7 runs on Oracle's Always Free Ampere A1 server (2 OCPU, 12 GB RAM, ₹0).
+
+1. Create an Ubuntu 24.04 instance, shape `VM.Standard.A1.Flex`, 2 OCPU / 12 GB, 100 GB boot volume.
+2. In the subnet's Security List, add ingress TCP 80 and 443 from `0.0.0.0/0`.
+3. Point `inbox.<domain>` and `flows.<domain>` A records at the instance's public IP.
+4. On the server:
+   ```bash
+   git clone https://github.com/matru777-creator/Mark7.git && cd Mark7
+   sudo ./scripts/oracle-prep.sh        # Docker, host firewall 80/443, 4 GB swap
+   # log out and back in
+   cp .env.example .env && nano .env
+   ./scripts/build-flows.sh && ./scripts/setup.sh
+   ```
+
+Notes: Oracle blocks outbound port 25, so use an SMTP relay on port 587 (e.g. Brevo free tier). Oracle may reclaim Always Free instances that stay idle (under 20% CPU, network and memory) for 7 days.
