@@ -2,8 +2,7 @@
 # Mark7: prepare a fresh Oracle Cloud Always Free Ampere A1 (Arm64) Ubuntu 22.04/24.04 server.
 # Run once as the ubuntu user:  sudo ./scripts/oracle-prep.sh
 # Installs Docker, opens ports 80/443 in the host firewall (Oracle images block them by default),
-# adds swap so the Mark7 Flows build does not run out of memory, and keeps the box above
-# Oracle's idle-reclaim threshold is NOT attempted (real usage does that).
+# and adds swap so the Mark7 Flows build does not run out of memory.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run with sudo."; exit 1; }
 ARCH=$(uname -m); echo "Architecture: $ARCH"
