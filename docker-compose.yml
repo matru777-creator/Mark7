@@ -1,0 +1,106 @@
+# Mark7 Growth Stack, MVP
+# inbox.<domain>  -> Mark7 Inbox  (Chatwoot Community Edition, MIT)
+# flows.<domain>  -> Mark7 Flows  (Activepieces Community Edition, MIT, rebuilt with Mark7 branding)
+# Caddy terminates HTTPS automatically (Let's Encrypt).
+
+name: mark7
+
+x-inbox: &inbox
+  image: chatwoot/chatwoot:v4.20.3-ce        # Community Edition image: enterprise/ code removed
+  env_file: ./inbox/inbox.env
+  volumes:
+    - inbox_storage:/app/storage
+    - ./brand/inbox:/app/public/mark7:ro      # Mark7 logos served at /mark7/*
+  depends_on: [inbox-db, inbox-redis]
+  restart: always
+  networks: [mark7]
+
+x-flows: &flows
+  image: mark7/flows:0.95.0                   # built by scripts/build-flows.sh
+  env_file: ./flows/flows.env
+  volumes:
+    - flows_cache:/usr/src/app/cache
+  restart: unless-stopped
+  networks: [mark7]
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: always
+    ports: ["80:80", "443:443"]
+    environment:
+      - MARK7_DOMAIN=${MARK7_DOMAIN}
+      - MARK7_ACME_EMAIL=${MARK7_ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [inbox, flows]
+    networks: [mark7]
+
+  # ---------- Mark7 Inbox ----------
+  inbox:
+    <<: *inbox
+    environment: [NODE_ENV=production, RAILS_ENV=production, INSTALLATION_ENV=docker]
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+
+  inbox-worker:
+    <<: *inbox
+    environment: [NODE_ENV=production, RAILS_ENV=production, INSTALLATION_ENV=docker]
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+
+  inbox-db:
+    image: pgvector/pgvector:pg16
+    restart: always
+    env_file: ./inbox/inbox-db.env
+    volumes: [inbox_pg:/var/lib/postgresql/data]
+    networks: [mark7]
+
+  inbox-redis:
+    image: redis:7-alpine
+    restart: always
+    env_file: ./inbox/inbox.env
+    command: ["sh", "-c", "redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    volumes: [inbox_redis:/data]
+    networks: [mark7]
+
+  # ---------- Mark7 Flows ----------
+  flows:
+    <<: *flows
+    environment: [AP_CONTAINER_TYPE=APP]
+    depends_on: [flows-db, flows-redis]
+
+  flows-worker:
+    <<: *flows
+    environment: [AP_CONTAINER_TYPE=WORKER]
+    stop_grace_period: 705s
+    deploy:
+      replicas: ${MARK7_FLOW_WORKERS:-1}
+    depends_on: [flows]
+
+  flows-db:
+    image: pgvector/pgvector:0.8.0-pg14
+    restart: unless-stopped
+    env_file: ./flows/flows-db.env
+    volumes: [flows_pg:/var/lib/postgresql/data]
+    networks: [mark7]
+
+  flows-redis:
+    image: redis:7.0.7
+    restart: unless-stopped
+    volumes: [flows_redis:/data]
+    networks: [mark7]
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  inbox_storage: {}
+  inbox_pg: {}
+  inbox_redis: {}
+  flows_cache: {}
+  flows_pg: {}
+  flows_redis: {}
+
+networks:
+  mark7: {}

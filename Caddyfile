@@ -1,0 +1,13 @@
+{
+	email {$MARK7_ACME_EMAIL}
+}
+
+inbox.{$MARK7_DOMAIN} {
+	encode gzip
+	reverse_proxy inbox:3000
+}
+
+flows.{$MARK7_DOMAIN} {
+	encode gzip
+	reverse_proxy flows:80
+}
