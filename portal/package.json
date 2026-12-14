@@ -1,0 +1,19 @@
+{
+  "name": "mark7-portal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mark7 Portal: business signup, billing and single sign-on into Mark7 Inbox",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "PORTAL_STORE=memory node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "nodemailer": "^7.0.0",
+    "pg": "^8.13.0"
+  }
+}

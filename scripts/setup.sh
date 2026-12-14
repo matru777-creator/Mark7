@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[ -f .env ] || { cp .env.example .env; echo "Created .env. Edit MARK7_DOMAIN, MARK7_ACME_EMAIL and SMTP_*, then run again."; exit 1; }
+[ -f .env ] || { cp .env.example .env; echo "Created .env. Edit MARK7_DOMAIN, MARK7_ACME_EMAIL, SMTP_* (and optionally RAZORPAY_*), then run again."; exit 1; }
 set -a; . ./.env; set +a
 [ "${MARK7_DOMAIN}" != "mark7.example.in" ] || { echo "Set MARK7_DOMAIN in .env first."; exit 1; }
 
@@ -88,7 +88,22 @@ AP_SMTP_SENDER_NAME=Mark7
 EOF
   echo "Generated flows secrets."
 fi
-chmod 600 inbox/*.env flows/*.env
+if [ ! -f portal/portal.env ]; then
+  PORTAL_PG_PW=$(rnd 24)
+  cat > portal/portal-db.env <<EOF
+POSTGRES_DB=mark7_portal
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=${PORTAL_PG_PW}
+EOF
+  cat > portal/portal.env <<EOF
+NODE_ENV=production
+PORT=3000
+PORTAL_SESSION_SECRET=$(rnd 32)
+DATABASE_URL=postgres://postgres:${PORTAL_PG_PW}@portal-db:5432/mark7_portal
+EOF
+  echo "Generated portal secrets."
+fi
+chmod 600 inbox/*.env flows/*.env portal/*.env
 
 # ---- build the Mark7-branded Flows image (one time, ~10-20 min, needs ~6 GB RAM free) ----
 if ! docker image inspect mark7/flows:0.95.0 >/dev/null 2>&1; then
@@ -96,15 +111,31 @@ if ! docker image inspect mark7/flows:0.95.0 >/dev/null 2>&1; then
 fi
 
 # ---- databases + Mark7 branding for the inbox ----
-docker compose up -d inbox-db inbox-redis flows-db flows-redis
+docker compose up -d inbox-db inbox-redis flows-db flows-redis portal-db
 sleep 8
 docker compose run --rm inbox bundle exec rails db:chatwoot_prepare
 docker compose run --rm -e MARK7_DOMAIN="${MARK7_DOMAIN}" \
   -v "$(pwd)/inbox/mark7_branding.rb:/app/mark7_branding.rb:ro" \
   inbox bundle exec rails runner /app/mark7_branding.rb
 
+# ---- Platform App token so the portal can create inbox accounts and SSO links (Chatwoot CE Platform API) ----
+if ! grep -q '^CHATWOOT_PLATFORM_TOKEN=.' portal/portal.env; then
+  TOKEN=$(docker compose run --rm -T inbox bundle exec rails runner \
+    'app = PlatformApp.find_or_create_by!(name: "Mark7 Portal"); puts "M7TOKEN=#{app.access_token.token}"' \
+    | tr -d '\r' | sed -n 's/^M7TOKEN=//p' | tail -1)
+  if [ -n "${TOKEN}" ]; then
+    sed -i '/^CHATWOOT_PLATFORM_TOKEN=/d' portal/portal.env
+    echo "CHATWOOT_PLATFORM_TOKEN=${TOKEN}" >> portal/portal.env
+    echo "Created the Mark7 Portal platform app in Mark7 Inbox."
+  else
+    echo "WARNING: could not create the inbox platform token; the portal will run without inbox provisioning." >&2
+  fi
+fi
+
+docker compose build portal
 docker compose up -d
 echo
 echo "Mark7 is starting:"
 echo "  Inbox : https://inbox.${MARK7_DOMAIN}   (first visit creates the super-admin)"
 echo "  Flows : https://flows.${MARK7_DOMAIN}   (first sign-up becomes the platform admin)"
+echo "  Portal: https://app.${MARK7_DOMAIN}     (businesses sign up here; Razorpay webhook: /webhooks/razorpay)"

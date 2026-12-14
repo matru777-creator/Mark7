@@ -1,6 +1,7 @@
 # Mark7 Growth Stack, MVP
 # inbox.<domain>  -> Mark7 Inbox  (Chatwoot Community Edition, MIT)
 # flows.<domain>  -> Mark7 Flows  (Activepieces Community Edition, MIT, rebuilt with Mark7 branding)
+# app.<domain>    -> Mark7 Portal (signup, billing, single sign-on into the inbox; ./portal, MIT deps only)
 # Caddy terminates HTTPS automatically (Let's Encrypt).
 
 name: mark7
@@ -35,7 +36,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    depends_on: [inbox, flows]
+    depends_on: [inbox, flows, portal]
     networks: [mark7]
 
   # ---------- Mark7 Inbox ----------
@@ -92,6 +93,42 @@ services:
     volumes: [flows_redis:/data]
     networks: [mark7]
 
+  # ---------- Mark7 Portal ----------
+  portal:
+    image: mark7/portal:0.1.0
+    build: ./portal                           # node:22-alpine, builds natively on arm64 and amd64
+    restart: unless-stopped
+    env_file: ./portal/portal.env           # generated secrets: session secret, DATABASE_URL, Chatwoot platform token
+    environment:                            # editable settings, read from .env on every `docker compose up`
+      - MARK7_DOMAIN=${MARK7_DOMAIN}
+      - MARK7_ADMIN_EMAIL=${MARK7_ADMIN_EMAIL:-}
+      - CHATWOOT_INTERNAL_URL=http://inbox:3000
+      - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID:-}
+      - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET:-}
+      - RAZORPAY_WEBHOOK_SECRET=${RAZORPAY_WEBHOOK_SECRET:-}
+      - RAZORPAY_PLAN_STARTER=${RAZORPAY_PLAN_STARTER:-}
+      - RAZORPAY_PLAN_GROWTH=${RAZORPAY_PLAN_GROWTH:-}
+      - RAZORPAY_PLAN_PRO=${RAZORPAY_PLAN_PRO:-}
+      - PORTAL_ENFORCE_INBOX_BILLING=${PORTAL_ENFORCE_INBOX_BILLING:-false}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+    depends_on: [portal-db, inbox]
+    mem_limit: 256m
+    networks: [mark7]
+
+  # Own small Postgres so billing/auth data is isolated from Chatwoot's DB and its migrations.
+  portal-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: ./portal/portal-db.env
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=20"]
+    volumes: [portal_pg:/var/lib/postgresql/data]
+    mem_limit: 192m
+    networks: [mark7]
+
 volumes:
   caddy_data: {}
   caddy_config: {}
@@ -101,6 +138,7 @@ volumes:
   flows_cache: {}
   flows_pg: {}
   flows_redis: {}
+  portal_pg: {}
 
 networks:
   mark7: {}

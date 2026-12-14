@@ -11,3 +11,8 @@ flows.{$MARK7_DOMAIN} {
 	encode gzip
 	reverse_proxy flows:80
 }
+
+app.{$MARK7_DOMAIN} {
+	encode gzip
+	reverse_proxy portal:3000
+}

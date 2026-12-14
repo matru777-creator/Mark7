@@ -2,3 +2,5 @@
 inbox/*.env
 flows/*.env
 .build/
+portal/*.env
+portal/node_modules/
